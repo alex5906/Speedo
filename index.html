@@ -12,20 +12,24 @@
             display: flex;
             flex-direction: column;
             align-items: center;
-            height: 100vh;
+            /* Use min-height 100dvh to account for mobile browser bars */
+            min-height: 100dvh; 
             margin: 0;
-            overflow: hidden;
-            touch-action: manipulation; /* Improves button response */
+            /* Allow scrolling if content is too tall */
+            overflow-y: auto; 
+            touch-action: manipulation;
+            padding-bottom: env(safe-area-inset-bottom); /* Fix for iPhone home bar */
         }
 
         /* SPEEDOMETER SECTION */
         #speed-container {
-            flex-grow: 1;
+            flex-grow: 1; /* This pushes the controls down but allows shrinking */
             display: flex;
             flex-direction: column;
             justify-content: center;
             align-items: center;
-            margin-top: 20px;
+            min-height: 250px; /* Prevent it from disappearing on short screens */
+            padding: 20px 0;
         }
 
         #speed-value {
@@ -44,12 +48,22 @@
             letter-spacing: 2px;
         }
 
+        /* BOTTOM CONTROL AREA */
+        #controls-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            width: 100%;
+            padding-bottom: 30px; /* Ensure space at bottom */
+            background: linear-gradient(to top, #000000 90%, transparent);
+        }
+
         /* LIVE TIMER */
         #live-timer {
             font-size: 8vw;
             color: #ff0055;
             min-height: 1.2em;
-            margin-bottom: 20px;
+            margin-bottom: 15px;
             font-weight: bold;
         }
 
@@ -57,16 +71,16 @@
         #splits-container {
             display: flex;
             justify-content: center;
-            width: 90%;
-            gap: 10px;
-            margin-bottom: 30px;
+            width: 95%;
+            gap: 8px;
+            margin-bottom: 25px;
         }
 
         .split-box {
             background: #111;
             border: 1px solid #333;
             border-radius: 8px;
-            padding: 10px 5px;
+            padding: 10px 2px;
             width: 30%;
             text-align: center;
             display: flex;
@@ -74,20 +88,16 @@
         }
 
         .split-label {
-            font-size: 12px;
+            font-size: 10px;
             color: #888;
             margin-bottom: 5px;
+            text-transform: uppercase;
         }
 
         .split-time {
-            font-size: 1.2rem;
+            font-size: 1.1rem;
             font-weight: bold;
             color: #fff;
-        }
-
-        .split-done {
-            border-color: #00ffcc;
-            color: #00ffcc;
         }
 
         /* CONTROLS */
@@ -101,9 +111,10 @@
             text-transform: uppercase;
             cursor: pointer;
             border-radius: 50px;
-            margin-bottom: 40px;
             outline: none;
             transition: all 0.2s;
+            width: 80%; /* Make button wide for easy tapping */
+            max-width: 300px;
         }
 
         button#timer-btn:active {
@@ -124,12 +135,10 @@
         }
 
         #status {
-            position: absolute;
-            bottom: 5px;
             font-size: 10px;
             color: #444;
             font-family: sans-serif;
-            width: 100%;
+            margin-top: 15px;
             text-align: center;
         }
     </style>
@@ -141,29 +150,29 @@
         <div id="unit">MPH</div>
     </div>
 
-    <div id="live-timer">--.--</div>
+    <div id="controls-wrapper">
+        <div id="live-timer">--.--</div>
 
-    <div id="splits-container">
-        <div class="split-box" id="box-20">
-            <span class="split-label">0-20</span>
-            <span class="split-time" id="time-20">--</span>
+        <div id="splits-container">
+            <div class="split-box" id="box-20">
+                <span class="split-label">0-20</span>
+                <span class="split-time" id="time-20">--</span>
+            </div>
+            <div class="split-box" id="box-40">
+                <span class="split-label">0-40</span>
+                <span class="split-time" id="time-40">--</span>
+            </div>
+            <div class="split-box" id="box-60">
+                <span class="split-label">0-60</span>
+                <span class="split-time" id="time-60">--</span>
+            </div>
         </div>
-        <div class="split-box" id="box-40">
-            <span class="split-label">0-40</span>
-            <span class="split-time" id="time-40">--</span>
-        </div>
-        <div class="split-box" id="box-60">
-            <span class="split-label">0-60</span>
-            <span class="split-time" id="time-60">--</span>
-        </div>
+
+        <button id="timer-btn" onclick="toggleTimer()">Start Run</button>
+        <div id="status">Waiting for GPS...</div>
     </div>
 
-    <button id="timer-btn" onclick="toggleTimer()">Start Run</button>
-
-    <div id="status">Waiting for GPS...</div>
-
     <script>
-        // DOM Elements
         const speedDisplay = document.getElementById('speed-value');
         const liveTimerDisplay = document.getElementById('live-timer');
         const timerBtn = document.getElementById('timer-btn');
@@ -179,11 +188,8 @@
 
         const MS_TO_MPH = 2.23694;
 
-        // State Variables
-        let timerState = 'idle'; // idle, armed, running, finished
+        let timerState = 'idle'; 
         let startTime = 0;
-        
-        // Split Flags
         let captured20 = false;
         let captured40 = false;
 
@@ -192,82 +198,59 @@
             if (speedMs === null || speedMs < 0) speedMs = 0;
             
             const speedMph = Math.round(speedMs * MS_TO_MPH);
-            
-            // Update Speedometer
             speedDisplay.textContent = speedMph;
 
-            // --- TIMER LOGIC ---
             if (timerState === 'armed') {
-                // Start trigger (Speed > 1mph)
-                if (speedMph > 1) {
-                    startRun();
-                }
+                if (speedMph > 1) startRun();
             } else if (timerState === 'running') {
                 const currentTime = (Date.now() - startTime) / 1000;
                 liveTimerDisplay.textContent = currentTime.toFixed(2);
 
-                // Check 0-20
                 if (speedMph >= 20 && !captured20) {
                     captured20 = true;
                     time20Display.textContent = currentTime.toFixed(2);
                     box20.style.borderColor = "#00ffcc";
                     time20Display.style.color = "#00ffcc";
                 }
-
-                // Check 0-40
                 if (speedMph >= 40 && !captured40) {
                     captured40 = true;
                     time40Display.textContent = currentTime.toFixed(2);
                     box40.style.borderColor = "#00ffcc";
                     time40Display.style.color = "#00ffcc";
                 }
-
-                // Check 0-60 (Finish Line)
                 if (speedMph >= 60) {
                     finishRun(currentTime);
                 }
             }
-
-            // Update Status
             statusDisplay.textContent = `GPS Acc: ${Math.round(position.coords.accuracy)}m`;
         }
 
         function startRun() {
             timerState = 'running';
             startTime = Date.now();
-            timerBtn.style.opacity = '0'; // Hide button to reduce distraction
+            timerBtn.style.opacity = '0'; 
         }
 
         function finishRun(finalTime) {
             timerState = 'finished';
-            
-            // Fill 60 box
             time60Display.textContent = finalTime.toFixed(2);
             box60.style.borderColor = "#00ffcc";
             time60Display.style.color = "#00ffcc";
-            
-            // Stop live timer
             liveTimerDisplay.textContent = finalTime.toFixed(2);
-            
-            // Show reset button
             timerBtn.style.opacity = '1';
             timerBtn.textContent = "Reset";
             timerBtn.classList.remove('armed');
-            
-            // Flash screen
             document.body.style.backgroundColor = "#222";
             setTimeout(() => document.body.style.backgroundColor = "#000", 200);
         }
 
         function toggleTimer() {
             if (timerState === 'idle' || timerState === 'finished') {
-                // ARM
                 resetUI();
                 timerState = 'armed';
                 timerBtn.textContent = "READY...";
                 timerBtn.classList.add('armed');
             } else if (timerState === 'armed') {
-                // CANCEL
                 timerState = 'idle';
                 timerBtn.textContent = "Start Run";
                 timerBtn.classList.remove('armed');
@@ -278,13 +261,9 @@
             captured20 = false;
             captured40 = false;
             liveTimerDisplay.textContent = "0.00";
-            
-            // Reset text
             time20Display.textContent = "--";
             time40Display.textContent = "--";
             time60Display.textContent = "--";
-            
-            // Reset colors
             [box20, box40, box60].forEach(box => box.style.borderColor = "#333");
             [time20Display, time40Display, time60Display].forEach(t => t.style.color = "#fff");
         }
@@ -294,12 +273,10 @@
         }
 
         const options = { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 };
-        
         if ('geolocation' in navigator) {
             navigator.geolocation.watchPosition(updateSpeed, handleError, options);
         }
 
-        // Wake Lock
         let wakeLock = null;
         async function requestWakeLock() {
             try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } 
