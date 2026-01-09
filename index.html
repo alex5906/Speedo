@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>GPS Speedometer</title>
+    <style>
+        body {
+            background-color: #000000;
+            color: #00ffcc; /* Digital green */
+            font-family: 'Courier New', Courier, monospace; /* Monospace for steady numbers */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        #speed-container {
+            text-align: center;
+        }
+
+        #speed-value {
+            font-size: 25vw; /* Responsive font size based on screen width */
+            font-weight: bold;
+            line-height: 1;
+            display: block;
+        }
+
+        #unit {
+            font-size: 5vw;
+            text-transform: uppercase;
+            letter-spacing: 5px;
+            color: #ffffff;
+            opacity: 0.7;
+            margin-top: 10px;
+        }
+
+        #status {
+            position: absolute;
+            bottom: 20px;
+            font-size: 14px;
+            color: #555;
+            font-family: sans-serif;
+            text-align: center;
+            width: 80%;
+        }
+
+        /* Warning/Error styling */
+        .error { color: #ff3333 !important; }
+    </style>
+</head>
+<body>
+
+    <div id="speed-container">
+        <span id="speed-value">0</span>
+        <div id="unit">MPH</div>
+    </div>
+
+    <div id="status">Waiting for GPS signal...</div>
+
+    <script>
+        const speedDisplay = document.getElementById('speed-value');
+        const statusDisplay = document.getElementById('status');
+        
+        // Conversion factor: 1 meter/second = 2.23694 mph
+        const MS_TO_MPH = 2.23694;
+
+        function updateSpeed(position) {
+            // Speed is returned in m/s. It is null if not moving.
+            let speedMs = position.coords.speed;
+            
+            // If speed is null (stationary), treat as 0
+            if (speedMs === null || speedMs < 0) {
+                speedMs = 0;
+            }
+
+            // Convert to MPH and round to no decimal places
+            const speedMph = Math.round(speedMs * MS_TO_MPH);
+
+            // Update DOM
+            speedDisplay.textContent = speedMph;
+            
+            // Calculate accuracy for status
+            const accuracy = Math.round(position.coords.accuracy);
+            statusDisplay.textContent = `GPS Active (Accuracy: ${accuracy}m)`;
+            statusDisplay.classList.remove('error');
+        }
+
+        function handleError(error) {
+            statusDisplay.classList.add('error');
+            switch(error.code) {
+                case error.PERMISSION_DENIED:
+                    statusDisplay.textContent = "Permission denied. Please allow location access.";
+                    break;
+                case error.POSITION_UNAVAILABLE:
+                    statusDisplay.textContent = "GPS signal unavailable.";
+                    break;
+                case error.TIMEOUT:
+                    statusDisplay.textContent = "GPS request timed out.";
+                    break;
+                default:
+                    statusDisplay.textContent = "Unknown GPS error.";
+            }
+        }
+
+        // GPS Options
+        const options = {
+            enableHighAccuracy: true, // Critical for speed calculation
+            timeout: 5000,            // Wait 5s before timing out
+            maximumAge: 0             // Do not use cached positions
+        };
+
+        // Start watching position
+        if ('geolocation' in navigator) {
+            navigator.geolocation.watchPosition(updateSpeed, handleError, options);
+        } else {
+            statusDisplay.textContent = "Geolocation is not supported by your browser.";
+            statusDisplay.classList.add('error');
+        }
+
+        // SCREEN WAKE LOCK (Keeps screen on)
+        let wakeLock = null;
+        async function requestWakeLock() {
+            try {
+                if ('wakeLock' in navigator) {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                    console.log('Screen Wake Lock active');
+                }
+            } catch (err) {
+                console.log(`${err.name}, ${err.message}`);
+            }
+        }
+        
+        // Re-acquire lock if visibility changes (e.g. switching tabs)
+        document.addEventListener('visibilitychange', async () => {
+            if (wakeLock !== null && document.visibilityState === 'visible') {
+                await requestWakeLock();
+            }
+        });
+
+        // Request lock on load
+        requestWakeLock();
+    </script>
+</body>
+</html>
