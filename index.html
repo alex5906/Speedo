@@ -3,53 +3,135 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>GPS Speedometer</title>
+    <title>GPS Splits</title>
     <style>
         body {
             background-color: #000000;
-            color: #00ffcc; /* Digital green */
-            font-family: 'Courier New', Courier, monospace; /* Monospace for steady numbers */
+            color: #ffffff;
+            font-family: 'Courier New', Courier, monospace;
             display: flex;
             flex-direction: column;
-            justify-content: center;
             align-items: center;
             height: 100vh;
             margin: 0;
             overflow: hidden;
+            touch-action: manipulation; /* Improves button response */
         }
 
+        /* SPEEDOMETER SECTION */
         #speed-container {
-            text-align: center;
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            margin-top: 20px;
         }
 
         #speed-value {
-            font-size: 25vw; /* Responsive font size based on screen width */
+            font-size: 25vw;
             font-weight: bold;
-            line-height: 1;
-            display: block;
+            line-height: 0.8;
+            color: #00ffcc;
+            text-shadow: 0 0 20px rgba(0, 255, 204, 0.4);
         }
 
         #unit {
             font-size: 5vw;
-            text-transform: uppercase;
-            letter-spacing: 5px;
-            color: #ffffff;
+            color: #00ffcc;
             opacity: 0.7;
             margin-top: 10px;
+            letter-spacing: 2px;
+        }
+
+        /* LIVE TIMER */
+        #live-timer {
+            font-size: 8vw;
+            color: #ff0055;
+            min-height: 1.2em;
+            margin-bottom: 20px;
+            font-weight: bold;
+        }
+
+        /* SPLIT BOXES GRID */
+        #splits-container {
+            display: flex;
+            justify-content: center;
+            width: 90%;
+            gap: 10px;
+            margin-bottom: 30px;
+        }
+
+        .split-box {
+            background: #111;
+            border: 1px solid #333;
+            border-radius: 8px;
+            padding: 10px 5px;
+            width: 30%;
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .split-label {
+            font-size: 12px;
+            color: #888;
+            margin-bottom: 5px;
+        }
+
+        .split-time {
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: #fff;
+        }
+
+        .split-done {
+            border-color: #00ffcc;
+            color: #00ffcc;
+        }
+
+        /* CONTROLS */
+        button#timer-btn {
+            background: transparent;
+            border: 2px solid #ff0055;
+            color: #ff0055;
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            text-transform: uppercase;
+            cursor: pointer;
+            border-radius: 50px;
+            margin-bottom: 40px;
+            outline: none;
+            transition: all 0.2s;
+        }
+
+        button#timer-btn:active {
+            background: #ff0055;
+            color: white;
+        }
+
+        button#timer-btn.armed {
+            background: #ff0055;
+            color: white;
+            animation: pulse 1.5s infinite;
+        }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(255, 0, 85, 0.7); }
+            70% { box-shadow: 0 0 0 15px rgba(255, 0, 85, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(255, 0, 85, 0); }
         }
 
         #status {
             position: absolute;
-            bottom: 20px;
-            font-size: 14px;
-            color: #555;
+            bottom: 5px;
+            font-size: 10px;
+            color: #444;
             font-family: sans-serif;
+            width: 100%;
             text-align: center;
-            width: 80%;
         }
-
-        /* Warning/Error styling */
-        .error { color: #ff3333 !important; }
     </style>
 </head>
 <body>
@@ -59,89 +141,173 @@
         <div id="unit">MPH</div>
     </div>
 
-    <div id="status">Waiting for GPS signal...</div>
+    <div id="live-timer">--.--</div>
+
+    <div id="splits-container">
+        <div class="split-box" id="box-20">
+            <span class="split-label">0-20</span>
+            <span class="split-time" id="time-20">--</span>
+        </div>
+        <div class="split-box" id="box-40">
+            <span class="split-label">0-40</span>
+            <span class="split-time" id="time-40">--</span>
+        </div>
+        <div class="split-box" id="box-60">
+            <span class="split-label">0-60</span>
+            <span class="split-time" id="time-60">--</span>
+        </div>
+    </div>
+
+    <button id="timer-btn" onclick="toggleTimer()">Start Run</button>
+
+    <div id="status">Waiting for GPS...</div>
 
     <script>
+        // DOM Elements
         const speedDisplay = document.getElementById('speed-value');
+        const liveTimerDisplay = document.getElementById('live-timer');
+        const timerBtn = document.getElementById('timer-btn');
         const statusDisplay = document.getElementById('status');
         
-        // Conversion factor: 1 meter/second = 2.23694 mph
+        const time20Display = document.getElementById('time-20');
+        const time40Display = document.getElementById('time-40');
+        const time60Display = document.getElementById('time-60');
+
+        const box20 = document.getElementById('box-20');
+        const box40 = document.getElementById('box-40');
+        const box60 = document.getElementById('box-60');
+
         const MS_TO_MPH = 2.23694;
 
+        // State Variables
+        let timerState = 'idle'; // idle, armed, running, finished
+        let startTime = 0;
+        
+        // Split Flags
+        let captured20 = false;
+        let captured40 = false;
+
         function updateSpeed(position) {
-            // Speed is returned in m/s. It is null if not moving.
             let speedMs = position.coords.speed;
+            if (speedMs === null || speedMs < 0) speedMs = 0;
             
-            // If speed is null (stationary), treat as 0
-            if (speedMs === null || speedMs < 0) {
-                speedMs = 0;
+            const speedMph = Math.round(speedMs * MS_TO_MPH);
+            
+            // Update Speedometer
+            speedDisplay.textContent = speedMph;
+
+            // --- TIMER LOGIC ---
+            if (timerState === 'armed') {
+                // Start trigger (Speed > 1mph)
+                if (speedMph > 1) {
+                    startRun();
+                }
+            } else if (timerState === 'running') {
+                const currentTime = (Date.now() - startTime) / 1000;
+                liveTimerDisplay.textContent = currentTime.toFixed(2);
+
+                // Check 0-20
+                if (speedMph >= 20 && !captured20) {
+                    captured20 = true;
+                    time20Display.textContent = currentTime.toFixed(2);
+                    box20.style.borderColor = "#00ffcc";
+                    time20Display.style.color = "#00ffcc";
+                }
+
+                // Check 0-40
+                if (speedMph >= 40 && !captured40) {
+                    captured40 = true;
+                    time40Display.textContent = currentTime.toFixed(2);
+                    box40.style.borderColor = "#00ffcc";
+                    time40Display.style.color = "#00ffcc";
+                }
+
+                // Check 0-60 (Finish Line)
+                if (speedMph >= 60) {
+                    finishRun(currentTime);
+                }
             }
 
-            // Convert to MPH and round to no decimal places
-            const speedMph = Math.round(speedMs * MS_TO_MPH);
+            // Update Status
+            statusDisplay.textContent = `GPS Acc: ${Math.round(position.coords.accuracy)}m`;
+        }
 
-            // Update DOM
-            speedDisplay.textContent = speedMph;
+        function startRun() {
+            timerState = 'running';
+            startTime = Date.now();
+            timerBtn.style.opacity = '0'; // Hide button to reduce distraction
+        }
+
+        function finishRun(finalTime) {
+            timerState = 'finished';
             
-            // Calculate accuracy for status
-            const accuracy = Math.round(position.coords.accuracy);
-            statusDisplay.textContent = `GPS Active (Accuracy: ${accuracy}m)`;
-            statusDisplay.classList.remove('error');
+            // Fill 60 box
+            time60Display.textContent = finalTime.toFixed(2);
+            box60.style.borderColor = "#00ffcc";
+            time60Display.style.color = "#00ffcc";
+            
+            // Stop live timer
+            liveTimerDisplay.textContent = finalTime.toFixed(2);
+            
+            // Show reset button
+            timerBtn.style.opacity = '1';
+            timerBtn.textContent = "Reset";
+            timerBtn.classList.remove('armed');
+            
+            // Flash screen
+            document.body.style.backgroundColor = "#222";
+            setTimeout(() => document.body.style.backgroundColor = "#000", 200);
+        }
+
+        function toggleTimer() {
+            if (timerState === 'idle' || timerState === 'finished') {
+                // ARM
+                resetUI();
+                timerState = 'armed';
+                timerBtn.textContent = "READY...";
+                timerBtn.classList.add('armed');
+            } else if (timerState === 'armed') {
+                // CANCEL
+                timerState = 'idle';
+                timerBtn.textContent = "Start Run";
+                timerBtn.classList.remove('armed');
+            }
+        }
+
+        function resetUI() {
+            captured20 = false;
+            captured40 = false;
+            liveTimerDisplay.textContent = "0.00";
+            
+            // Reset text
+            time20Display.textContent = "--";
+            time40Display.textContent = "--";
+            time60Display.textContent = "--";
+            
+            // Reset colors
+            [box20, box40, box60].forEach(box => box.style.borderColor = "#333");
+            [time20Display, time40Display, time60Display].forEach(t => t.style.color = "#fff");
         }
 
         function handleError(error) {
-            statusDisplay.classList.add('error');
-            switch(error.code) {
-                case error.PERMISSION_DENIED:
-                    statusDisplay.textContent = "Permission denied. Please allow location access.";
-                    break;
-                case error.POSITION_UNAVAILABLE:
-                    statusDisplay.textContent = "GPS signal unavailable.";
-                    break;
-                case error.TIMEOUT:
-                    statusDisplay.textContent = "GPS request timed out.";
-                    break;
-                default:
-                    statusDisplay.textContent = "Unknown GPS error.";
-            }
+            statusDisplay.textContent = "Error: " + error.message;
         }
 
-        // GPS Options
-        const options = {
-            enableHighAccuracy: true, // Critical for speed calculation
-            timeout: 5000,            // Wait 5s before timing out
-            maximumAge: 0             // Do not use cached positions
-        };
-
-        // Start watching position
+        const options = { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 };
+        
         if ('geolocation' in navigator) {
             navigator.geolocation.watchPosition(updateSpeed, handleError, options);
-        } else {
-            statusDisplay.textContent = "Geolocation is not supported by your browser.";
-            statusDisplay.classList.add('error');
         }
 
-        // SCREEN WAKE LOCK (Keeps screen on)
+        // Wake Lock
         let wakeLock = null;
         async function requestWakeLock() {
-            try {
-                if ('wakeLock' in navigator) {
-                    wakeLock = await navigator.wakeLock.request('screen');
-                    console.log('Screen Wake Lock active');
-                }
-            } catch (err) {
-                console.log(`${err.name}, ${err.message}`);
-            }
+            try { if ('wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); } 
+            catch (err) {}
         }
-        
-        // Re-acquire lock if visibility changes (e.g. switching tabs)
         document.addEventListener('visibilitychange', async () => {
-            if (wakeLock !== null && document.visibilityState === 'visible') {
-                await requestWakeLock();
-            }
+            if (wakeLock !== null && document.visibilityState === 'visible') await requestWakeLock();
         });
-
-        // Request lock on load
         requestWakeLock();
     </script>
 </body>
